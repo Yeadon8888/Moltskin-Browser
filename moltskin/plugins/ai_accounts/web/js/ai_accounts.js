@@ -239,10 +239,9 @@
       const data = await api(`${EXT_API}/state`);
       if (version !== loadVersion) return;
       aia.providers = sortProvidersForUi(data.providers || []);
-      const order = new Map(aia.providers.map((p, index) => [p.id, index]));
-      // Preserve the server's order within each provider, with pinned accounts first.
+      // Keep the platform rail stable while surfacing new accounts across all providers.
       aia.allAccounts = (data.accounts || []).sort((a, b) =>
-        Number(b.pinned) - Number(a.pinned) || order.get(a.provider_id) - order.get(b.provider_id));
+        Number(b.pinned) - Number(a.pinned) || String(b.created_at).localeCompare(String(a.created_at)));
       aia.stats = data.stats;
       aia.settings = data.settings;
       setNavBadge("navAiAccountsCount", aia.stats.total);

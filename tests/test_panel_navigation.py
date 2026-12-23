@@ -534,6 +534,7 @@ def test_proxy_selection_create_edit_and_batch(panel):
     expect(bulk.locator(f'option[value="{authenticated}"]')).not_to_be_disabled()
     bulk.select_option(fixed)
     panel.locator("#confirmBatch").click()
+    expect(panel.locator("#rows tr .cell-name .txt").first).to_have_text("Team-2")
     for name in ("Team-1", "Team-2"):
         expect(panel.locator("#rows tr").filter(has_text=name).locator(".addr")).to_have_text("Office")
 
@@ -1668,8 +1669,12 @@ def test_profile_table_sequence_and_column_resize(panel):
     }""")
     expect(panel.locator("#rows tr")).to_have_count(4)
 
-    # 1. Sequence header sort toggles asc -> desc and persists across reload
+    # Newest first by default, without renumbering existing profiles.
+    expect(panel.locator("#rows tr .cell-name .txt")).to_have_text(["Seq-Four", "Seq-Three", "Seq-Two", "Seq-One"])
+    expect(panel.locator("#rows .seq-num-btn")).to_have_text(["4", "3", "2", "1"])
+    # 1. Explicit sequence sorting still toggles asc -> desc and persists across reload.
     seq_th = panel.locator('th[data-sort="sequence"]')
+    seq_th.locator("button.column-sort").click()
     expect(seq_th).to_have_attribute("aria-sort", "ascending")
     seq_th.locator("button.column-sort").click()
     expect(seq_th).to_have_attribute("aria-sort", "descending")
@@ -1824,3 +1829,33 @@ def test_platform_picker_tracks_startup_urls_until_manually_overridden(panel):
     mode.evaluate("el => { el.value = 'restore'; }")
     muse.click()
     expect(mode).to_have_value("restore")
+
+
+def test_new_profile_visible_from_later_page(panel):
+    panel.wait_for_function("() => !state.loading && !dashboardLoading")
+    panel.evaluate("""async () => {
+      for (let i = 0; i < 12; i++) {
+        await api("/profiles", { method: "POST", body: JSON.stringify({name: 'Existing-' + i}) });
+      }
+      await refresh();
+    }""")
+    panel.locator('#pager [data-page="2"]').first.click()
+    expect(panel.locator("#rows tr")).to_have_count(2)
+    panel.evaluate("() => openProfileModal()")
+    panel.fill("#fName", "Muse-new")
+    panel.click("#confirmProfile")
+    first = panel.locator("#rows tr .cell-name .txt").first
+    expect(first).to_have_text("Muse-new")
+    expect(panel.locator("#cards .env-card-name").first).to_have_text("Muse-new")
+    panel.reload()
+    expect(first).to_have_text("Muse-new")
+    with panel.expect_response(re.compile(r"/api/v1/profiles/[^/]+/duplicate$")) as duplicated:
+        panel.evaluate("() => duplicateProfile(filtered()[0].id)")
+    expect(first).to_have_text(duplicated.value.json()["data"]["name"])
+    # Creating under a saved name sort should reveal the row without changing the preference.
+    panel.locator('th[data-sort="name"] button.column-sort').click()
+    panel.evaluate("() => openProfileModal()")
+    panel.fill("#fName", "ZZ-last")
+    panel.click("#confirmProfile")
+    expect(panel.locator("#rows tr .cell-name .txt").last).to_have_text("ZZ-last")
+    expect(panel.locator('th[data-sort="name"]')).to_have_attribute("aria-sort", "ascending")

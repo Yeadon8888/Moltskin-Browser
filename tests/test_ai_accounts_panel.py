@@ -54,7 +54,7 @@ def test_account_panel_switch_quota_sort_and_drawer(account_panel):
 
     page = account_panel
     ids = {}
-    for alias, remaining in [("primary", 36), ("empty", 0), ("unknown", None), ("work", 92)]:
+    for alias, remaining in [("work", 92), ("empty", 0), ("unknown", None), ("primary", 36)]:
         account = store.create_account({"provider_id": "chatgpt", "alias": alias})
         ids[alias] = account["id"]
         with db.session() as conn:
@@ -74,6 +74,7 @@ def test_account_panel_switch_quota_sort_and_drawer(account_panel):
     drawer = page.locator("#aiaDetailCol")
     expect(rows).to_have_count(len(ids))
     expect(drawer).to_be_hidden()
+    expect(rows.first).to_have_attribute("data-aia-account", ids["primary"])
     expect(gauge).to_have_text("36%")
     expect(page.locator("#aiaReset")).to_contain_text("16:30")
     expect(page.locator("#aiaUsed")).to_have_text("64%")
@@ -137,8 +138,13 @@ def test_account_panel_switch_quota_sort_and_drawer(account_panel):
     page.click("#confirmProfile")
     expect(page.locator("#aiaProfBar")).to_have_count(0)
     expect(rows).to_have_count(len(ids) + 1)
+    expect(rows.first).to_contain_text("writer")
     expect(page.locator("#aiaIdentity")).to_contain_text("writer")
     expect(gauge).to_have_text("—")
+    store.set_pinned(ids["empty"], True)
+    page.reload()
+    expect(rows.first).to_have_attribute("data-aia-account", ids["empty"])
+    expect(rows.nth(1)).to_contain_text("writer")
     page.select_option("#aiaProviderFilter", "claude")
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("writer")
