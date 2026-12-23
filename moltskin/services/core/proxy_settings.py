@@ -1,5 +1,6 @@
 """Validate a single proxy endpoint for import and native browser launches."""
 
+import os
 import re
 from ipaddress import IPv4Address, IPv6Address
 
@@ -26,6 +27,25 @@ def normalize_host(value: str) -> str:
     if len(host) > 253 or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels):
         raise ValueError("主机格式无效")
     return host
+
+
+def socks5_preproxy_port(protocol: str, host: str) -> int | None:
+    """Opt in only for non-loopback SOCKS5 endpoints. Never infer a relay from ambient proxy variables."""
+    raw = os.environ.get("MOLTSKIN_SOCKS5_PREPROXY_PORT", "").strip()
+    if not raw or protocol != "socks5":
+        return None
+    clean = normalize_host(host)
+    if clean == "localhost" or clean.endswith(".localhost"):
+        return None
+    if clean.startswith("["):
+        addr = IPv6Address(clean[1:-1])
+        if (addr.ipv4_mapped or addr).is_loopback:
+            return None
+    elif clean.startswith("127.") and clean.replace(".", "").isdigit():
+        return None
+    if not re.fullmatch(r"[0-9]{1,5}", raw) or not 1 <= int(raw) <= 65535:
+        raise ValueError("MOLTSKIN_SOCKS5_PREPROXY_PORT must be a local HTTP proxy port (1-65535)")
+    return int(raw)
 
 
 def chromium_proxy_server(proxy) -> str:

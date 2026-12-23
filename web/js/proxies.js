@@ -1069,7 +1069,9 @@ function openQuickProxyModal(profileId, seqLabel = "") {
 
   if (p.proxy?.id) {
     const saved = state.proxies.find((x) => x.id === p.proxy.id) || p.proxy;
-    $("qpSourceCustom").checked = true;
+    // Retest through the saved record. Custom fields deliberately never contain a stored password.
+    const reuse = saved.has_password && $("qpPoolSelect").value === saved.id;
+    $(reuse ? "qpSourcePool" : "qpSourceCustom").checked = true;
     $("qpType").value = saved.protocol || "http";
     $("qpHost").value = saved.host || "";
     $("qpPort").value = saved.port || "";
@@ -1087,7 +1089,7 @@ function openQuickProxyModal(profileId, seqLabel = "") {
   }
   renderDirectIpHints();
   syncQuickProxyLayout();
-  openModal("quickProxyMask", $("qpPasteText"));
+  openModal("quickProxyMask", $("qpSourcePool").checked ? $("qpPoolSelect") : $("qpPasteText"));
 }
 
 $("qpSourceCustom").onchange = $("qpSourcePool").onchange = syncQuickProxyLayout;

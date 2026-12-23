@@ -233,6 +233,21 @@ Each group carries `profile_count`. Deleting a group moves its environments to
 
 Each proxy includes `used_by`, the number of environments bound to it.
 
+### Optional local HTTP proxy for SOCKS5 connections
+
+If your network requires a local HTTP CONNECT proxy to reach a SOCKS5 server,
+set `MOLTSKIN_SOCKS5_PREPROXY_PORT` to its port (1–65535) before starting the
+manager. For example, `MOLTSKIN_SOCKS5_PREPROXY_PORT=3128` selects
+`127.0.0.1:3128`. Restart the manager and recheck the proxy before launching.
+Unset this variable and restart to restore the default route.
+
+This process-wide option only applies to explicitly configured non-loopback
+SOCKS5 proxies. Browser sessions, proxy checks and AI account quota requests
+use the same route. HTTP/HTTPS and system-network profiles are unchanged.
+Use a trusted local proxy only. The CONNECT request carries the SOCKS5
+server address, and the local proxy can observe the subsequent SOCKS5
+negotiation, including authentication. Failed connections never retry directly.
+
 `POST /proxies/bulk` accepts a JSON array under `proxies`. Each record requires
 `host` and `port`. Optional fields are `protocol` (defaults to `http`), `name`,
 `username`, `password`, and a positive `line` number from the source file. If

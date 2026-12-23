@@ -277,6 +277,17 @@ def test_quick_proxy_modal_parses_curl_and_updates_row_in_panel(builtin_plugins,
         expect(row.locator(".addr")).to_have_text("48.45.79.140")
         expect(row.locator(".geo")).to_contain_text("美国(US)")
 
+        # Reopening a saved proxy must not test the empty password input as new credentials.
+        row.locator(".ip-edit-btn").click()
+        expect(page.locator("#qpSourcePool")).to_be_checked()
+        expect(page.locator("#qpPass")).to_have_value("")
+        saved_id = page.locator("#qpPoolSelect").input_value()
+        assert saved_id
+        with page.expect_response(f"**/api/v1/proxies/{saved_id}/check?*"):
+            page.locator("#qpTestBtn").click()
+        expect(page.locator("#qpCheckStatus")).to_contain_text("48.45.79.140")
+        page.locator('#quickProxyMask button.x').click()
+
         # Closed-loop inline module assignment in table row
         expect(row.locator(".group-cell-pill")).to_have_text("未选择")
         row.locator(".group-cell").click()

@@ -19,7 +19,7 @@ from moltskin._platforms import current as host_platform
 
 from . import bookmarks_warmup, cdp, chromium, config, cookies as cookie_store, db, extensions, geoip, observation, profile_defaults, social_accounts
 from .proxy_bridge import ProxyBridge, ProxyBridgeError
-from .proxy_settings import chromium_proxy_server
+from .proxy_settings import chromium_proxy_server, socks5_preproxy_port
 from .secret_store import decrypt
 
 ACTIVE_STATES = ("starting", "running", "stopping")
@@ -41,6 +41,9 @@ def _close_bridge(session_id: str) -> None:
 def _proxy_hash(proxy) -> str:
     # Hash the stored ciphertext, never persist a second copy of a secret.
     fields = [proxy[k] for k in ("id", "protocol", "host", "port", "username", "password")]
+    relay_port = socks5_preproxy_port(proxy["protocol"], proxy["host"])
+    if relay_port is not None:
+        fields.append(relay_port)
     return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
 
 
@@ -795,7 +798,8 @@ def _launch_impl(
 
     bridge = None
     try:
-        if proxy and (proxy.get("username") or proxy.get("password")):
+        relay_port = socks5_preproxy_port(proxy["protocol"], proxy["host"]) if proxy else None
+        if proxy and (proxy.get("username") or proxy.get("password") or relay_port is not None):
             bridge = ProxyBridge(proxy).start()
             _active_bridges[session_id] = bridge
             proxy_server = bridge.url

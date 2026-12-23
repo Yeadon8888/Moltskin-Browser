@@ -21,6 +21,8 @@ from urllib.parse import urlsplit
 
 import psutil
 
+from .proxy_settings import normalize_host, socks5_preproxy_port
+
 BUFFER_SIZE = 64 * 1024
 HEADER_LIMIT = 64 * 1024
 CONNECT_TIMEOUT = 20.0
@@ -217,13 +219,21 @@ async def _connect_upstream(proxy: dict) -> tuple[asyncio.StreamReader, asyncio.
 async def _socks5_connect(
     proxy: dict, host: str, port: int
 ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-    upstream_host = proxy["host"].strip("[]")
+    upstream_host = normalize_host(proxy["host"]).strip("[]")
     upstream_port = int(proxy["port"])
+    relay_port = socks5_preproxy_port("socks5", upstream_host)
     try:
-        reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(upstream_host, upstream_port, limit=HEADER_LIMIT),
-            timeout=CONNECT_TIMEOUT,
-        )
+        if relay_port is not None:
+            # Only tunnel to the configured SOCKS server. Keep its credentials out of CONNECT headers.
+            reader, writer = await _upstream_tunnel(
+                {"protocol": "http", "host": "127.0.0.1", "port": relay_port},
+                upstream_host, upstream_port,
+            )
+        else:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(upstream_host, upstream_port, limit=HEADER_LIMIT),
+                timeout=CONNECT_TIMEOUT,
+            )
     except (OSError, asyncio.TimeoutError) as exc:
         raise ProxyBridgeError(f"连接 SOCKS5 代理失败：{exc}") from exc
 
@@ -315,7 +325,7 @@ async def _upstream_tunnel(
         status_line, _ = await _read_http_head(reader, CONNECT_TIMEOUT)
         parts = status_line.split()
         status = parts[1] if len(parts) > 1 else ""
-        if status != "200":
+        if not parts or parts[0] not in ("HTTP/1.0", "HTTP/1.1") or status != "200":
             raise ProxyBridgeError(f"上游代理拒绝 CONNECT（{status or '无响应'}）")
     except BaseException:
         await _close_writer(writer)

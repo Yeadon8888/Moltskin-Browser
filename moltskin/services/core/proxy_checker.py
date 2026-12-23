@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from ipaddress import ip_address
 import os
 from threading import Lock, Thread
 import time
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 from urllib.request import getproxies
 
 import httpx
 
 from . import db, geoip, workbench_location
-from .proxy_settings import normalize_host
+from .proxy_bridge import ProxyBridge
+from .proxy_settings import normalize_host, socks5_preproxy_port
 from .secret_store import decrypt
 
 PROBE_CHANNELS: dict[str, tuple[str, ...]] = {
@@ -99,6 +101,26 @@ def _proxy_url(
         enc_pass = quote(password or "", safe="")
         auth = f"{enc_user}:{enc_pass}@" if password is not None else f"{enc_user}@"
     return f"{scheme}://{auth}{clean_host}:{port}"
+
+
+@contextmanager
+def routed_proxy_url(proxy_url: str | None):
+    """Use the browser's process-restricted bridge for explicit SOCKS5 probes with a local relay."""
+    if not proxy_url or not proxy_url.startswith("socks5://"):
+        yield proxy_url
+        return
+    endpoint = urlsplit(proxy_url)
+    if socks5_preproxy_port("socks5", endpoint.hostname or "") is None:
+        yield proxy_url
+        return
+    bridge = ProxyBridge({
+        "protocol": "socks5", "host": endpoint.hostname, "port": endpoint.port,
+        "username": unquote(endpoint.username or ""), "password": unquote(endpoint.password or ""),
+    }).start()
+    try:
+        yield bridge.url
+    finally:
+        bridge.close()
 
 
 def _str_field(val: Any) -> str | None:
@@ -441,8 +463,8 @@ def check_proxy(
     latency_ms: int | None = None
 
     try:
-        with httpx.Client(
-            proxy=proxy_url,
+        with routed_proxy_url(proxy_url) as route, httpx.Client(
+            proxy=route,
             timeout=12.0,
             trust_env=False,
             follow_redirects=True,

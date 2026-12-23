@@ -417,3 +417,75 @@ def test_local_clients_checks_recursive_network_service_owner_and_half_closed():
 
     asyncio.run(run())
     assert owner_proc.recursive_calls and all(owner_proc.recursive_calls)
+
+
+def test_local_preproxy_is_explicit_and_scoped(monkeypatch):
+    import pytest
+
+    from moltskin.services.core import launcher
+    from moltskin.services.core.proxy_settings import socks5_preproxy_port
+
+    proxy = dict(id="fixture", protocol="socks5", host="gateway.test", port=1080, username="", password="")
+    monkeypatch.delenv("MOLTSKIN_SOCKS5_PREPROXY_PORT", raising=False)
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:3128")
+    direct = launcher._proxy_hash(proxy)
+    assert socks5_preproxy_port("socks5", proxy["host"]) is None
+    monkeypatch.setenv("MOLTSKIN_SOCKS5_PREPROXY_PORT", "3128")
+    assert socks5_preproxy_port("socks5", proxy["host"]) == 3128
+    assert launcher._proxy_hash(proxy) != direct
+    assert socks5_preproxy_port("http", proxy["host"]) is None
+    assert socks5_preproxy_port("https", proxy["host"]) is None
+    for host in ("localhost", "127.0.0.2", "[::1]", "::ffff:127.0.0.1"):
+        assert socks5_preproxy_port("socks5", host) is None
+    for invalid in ("0", "65536", "http://other.test:1234", "-1"):
+        monkeypatch.setenv("MOLTSKIN_SOCKS5_PREPROXY_PORT", invalid)
+        with pytest.raises(ValueError):
+            socks5_preproxy_port("socks5", proxy["host"])
+
+
+def test_local_preproxy_rejection_stops_before_socks_auth(monkeypatch):
+    import asyncio
+    import pytest
+
+    from moltskin.services.core import proxy_bridge
+
+    async def check():
+        attempts = []
+        upstream = asyncio.StreamReader()
+        upstream.feed_data(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+        upstream.feed_eof()
+        sent = bytearray()
+
+        class Writer:
+            def get_extra_info(self, key):
+                return None
+
+            def write(self, data):
+                sent.extend(data)
+
+            async def drain(self):
+                pass
+
+            def close(self):
+                pass
+
+            async def wait_closed(self):
+                pass
+
+        async def connect(host, port, **kwargs):
+            attempts.append((host, port))
+            return upstream, Writer()
+
+        monkeypatch.setenv("MOLTSKIN_SOCKS5_PREPROXY_PORT", "3128")
+        monkeypatch.setattr(asyncio, "open_connection", connect)
+        with pytest.raises(proxy_bridge.ProxyBridgeError, match="403"):
+            await proxy_bridge._socks5_connect(
+                {"host": "gateway.test", "port": 1080, "username": "fixture", "password": "test-only"},
+                "probe.test", 443,
+            )
+        assert attempts == [("127.0.0.1", 3128)]
+        assert sent.startswith(b"CONNECT gateway.test:1080 HTTP/1.1\r\n")
+        assert b"fixture" not in sent and b"test-only" not in sent and b"Proxy-Authorization" not in sent
+        assert sent.endswith(b"\r\n\r\n")
+
+    asyncio.run(check())
