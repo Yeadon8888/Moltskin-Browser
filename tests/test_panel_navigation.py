@@ -1791,3 +1791,36 @@ def test_pager_select_and_jump_never_flash_or_corrupt_page(panel):
     expect(panel.locator("#pager select.page-size")).to_have_value("20")
     expect(panel.locator("#rows tr")).to_have_count(15)
 
+
+
+def test_platform_picker_tracks_startup_urls_until_manually_overridden(panel):
+    panel.evaluate("() => openProfileModal(null, {section: 'profileSocial'})")
+    muse = panel.locator('#fSocialPlatformsGrid [data-plat-opt="muse"]')
+    claude = panel.locator('#fSocialPlatformsGrid [data-plat-opt="claude"]')
+    mode = panel.locator("#fStartupPage")
+    urls = panel.locator("#fStartupUrls")
+    muse.click()
+    expect(mode).to_have_value("custom")
+    expect(urls).to_have_value("https://muse.ai/")
+    claude.click()
+    expect(urls).to_have_value("https://muse.ai/\nhttps://claude.ai/new")
+    with panel.expect_response(lambda res: res.url.endswith("/api/v1/profiles") and res.request.method == "POST") as saved:
+        panel.locator("#confirmProfile").click()
+    profile = saved.value.json()["data"]
+    assert profile["startup_page"] == "custom"
+    assert profile["startup_urls"] == ["https://muse.ai/", "https://claude.ai/new"]
+    expect(panel.locator("#profileMask")).to_be_hidden()
+    panel.evaluate("() => refresh()")
+    panel.evaluate("id => openProfileModal(id, {section: 'profileSocial'})", profile["id"])
+    muse.click()
+    expect(urls).to_have_value("https://claude.ai/new")
+    claude.click()
+    expect(mode).to_have_value("default")
+    expect(urls).to_have_value("")
+    muse.click()
+    urls.evaluate("el => { el.value = 'https://example.org/project'; }")
+    claude.click()
+    expect(urls).to_have_value("https://example.org/project")
+    mode.evaluate("el => { el.value = 'restore'; }")
+    muse.click()
+    expect(mode).to_have_value("restore")
